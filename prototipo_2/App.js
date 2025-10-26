@@ -13,11 +13,11 @@ import { onAuthStateChanged } from 'firebase/auth';
 
 // --- Importaciones de Pantallas ---
 import NotificationsScreen from './screens/NotificationsScreen';
-import NotesScreen from './screens/NotesScreen';
-import SchedulerScreen from './screens/SchedulerScreen';
-import TrackerScreen from './screens/TrackerScreen'; // ← AGREGADO
+import TrackerScreen from './screens/TrackerScreen';
 import LoginScreen from './screens/LoginScreen';
 import RegisterScreen from './screens/RegisterScreen';
+import CompleteProfileScreen from './screens/ProfileScreen'; // ← NUEVO
+import ProfileScreenWrapper from './screens/ProfileScreenWrapper';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -25,6 +25,8 @@ const Stack = createNativeStackNavigator();
 // ----------------------------------------------------------------
 // 1. TU NAVEGADOR DE TABS (AppStack)
 // ----------------------------------------------------------------
+// App.js (Reemplazar la función AppStack)
+
 function AppStack() {
   const insets = useSafeAreaInsets();
   return (
@@ -47,30 +49,14 @@ function AppStack() {
         headerStyle: { backgroundColor: '#3498db' },
         headerTintColor: '#fff',
         headerTitleStyle: { fontWeight: 'bold' },
-      }}
-    >
-      <Tab.Screen
-        name="Programar"
-        component={SchedulerScreen}
-        options={{
-          tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>💊</Text>),
-          title: '💊 Medicamentos',
-        }}
-      />
+      }}>
+      
       <Tab.Screen
         name="Seguimiento"
         component={TrackerScreen}
         options={{
           tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>📊</Text>),
-          title: '📊 Seguimiento',
-        }}
-      />
-      <Tab.Screen
-        name="Notas"
-        component={NotesScreen}
-        options={{
-          tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>📝</Text>),
-          title: '📝 Mis Notas',
+          title: '📊 Medicamento',
         }}
       />
       <Tab.Screen
@@ -78,7 +64,15 @@ function AppStack() {
         component={NotificationsScreen}
         options={{
           tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>🔔</Text>),
-          title: '🔔 Notificaciones',
+          title: '🔔 Diario',
+        }}
+      />
+      <Tab.Screen
+        name="Perfil"
+        component={ProfileScreenWrapper}
+        options={{
+          tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>👤</Text>),
+          title: '👤 Perfil',
         }}
       />
     </Tab.Navigator>
@@ -98,22 +92,29 @@ function AuthStack() {
 }
 
 // ----------------------------------------------------------------
-// 3. COMPONENTE APP PRINCIPAL (Con la lógica de estado)
+// 3. COMPONENTE APP PRINCIPAL (Con verificación de perfil)
 // ----------------------------------------------------------------
 export default function App() {
-  const [user, setUser] = useState(null); // Almacena el usuario de Firebase
-  const [loading, setLoading] = useState(true); // Estado de carga
+  const [user, setUser] = useState(null);
+  const [showProfileForm, setShowProfileForm] = useState(false); // ← CAMBIO: Control manual
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Listener que se ejecuta cuando el estado de auth cambia
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser); // Si es null, el usuario no está logueado
-      setLoading(false); // Deja de cargar
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      setLoading(false);
     });
-    return () => unsubscribe(); // Limpiar el listener
+    
+    return () => unsubscribe();
   }, []);
+  const handleShowProfileForm = () => {
+    setShowProfileForm(true);
+  };
+  const handleProfileComplete = () => {
+    setShowProfileForm(false);
+    console.log("✅ Perfil completado, mostrando app principal");
+  };
 
-  // Muestra un spinner mientras Firebase verifica la sesión
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -125,8 +126,35 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <NavigationContainer>
-        {/* Si 'user' existe, muestra AppStack. Si no, muestra AuthStack. */}
-        {user ? <AppStack /> : <AuthStack />}
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          {!user ? (
+            // Usuario NO autenticado -> Mostrar Login/Register
+            <>
+              <Stack.Screen name="Login" component={LoginScreen} />
+              <Stack.Screen name="Register">
+                {(props) => (
+                  <RegisterScreen 
+                    {...props}
+                    onRegisterSuccess={handleShowProfileForm}
+                  />
+                )}
+              </Stack.Screen>
+            </>
+          ) : showProfileForm ? (
+            // Usuario recién registrado -> Completar perfil
+            <Stack.Screen name="CompleteProfile">
+              {(props) => (
+                <CompleteProfileScreen 
+                  {...props}
+                  onProfileComplete={handleProfileComplete}
+                />
+              )}
+            </Stack.Screen>
+          ) : (
+            // Usuario autenticado -> App principal
+            <Stack.Screen name="Main" component={AppStack} />
+          )}
+        </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>
   );

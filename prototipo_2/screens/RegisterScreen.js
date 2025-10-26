@@ -5,7 +5,7 @@ import { View, TextInput, Button, StyleSheet, Alert, Text, ScrollView, KeyboardA
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../services/firebaseService';
 
-export default function RegisterScreen({ navigation }) {
+export default function RegisterScreen({ navigation, onRegisterSuccess }) { // ← CAMBIO: agregado onRegisterSuccess
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -22,8 +22,13 @@ export default function RegisterScreen({ navigation }) {
 
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      // Éxito. El listener en App.js se encargará de navegar.
       console.log('¡Usuario registrado!', userCredential.user.email);
+      
+      // 🎯 NUEVO: Llamar a onRegisterSuccess para mostrar el formulario de perfil
+      if (onRegisterSuccess) {
+        onRegisterSuccess();
+      }
+      
     } catch (error) {
       let friendlyMessage = "Ocurrió un error.";
       if (error.code === 'auth/email-already-in-use') {
@@ -84,7 +89,6 @@ export default function RegisterScreen({ navigation }) {
   );
 }
 
-// Estilos (puedes moverlos a un archivo separado más tarde)
 const styles = StyleSheet.create({
   container: {
     flex: 1,

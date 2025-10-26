@@ -1,18 +1,22 @@
-// services/firebaseService.js
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import { 
-  getFirestore, 
-  collection, 
-  addDoc, 
-  deleteDoc, 
-  updateDoc,
-  doc, 
-  getDocs,
-  query,
-  where,
-  serverTimestamp 
-} from 'firebase/firestore';
+    getFirestore, // Aquí se importa la función getFirestore correctamente
+    collection, 
+    addDoc, 
+    deleteDoc, 
+    updateDoc,
+    doc, 
+    getDocs,
+    getDoc,
+    setDoc,
+    orderBy,
+    startAt,
+    query,
+    limit,
+    where,
+    serverTimestamp 
+} from 'firebase/firestore'; 
 
 // --- CONFIGURACIÓN DE FIREBASE ---
 const firebaseConfig = {
@@ -30,58 +34,115 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
 
-// ============================================
-// FUNCIONES DE AUTENTICACIÓN
-// ============================================
-
 export const ensureUserIsAuthenticated = async () => {
     if (auth.currentUser) {
+        console.log("✅ Usuario autenticado:", auth.currentUser.uid);
         return auth.currentUser.uid;
     }
     
+    // Ya no usamos signInAnonymously - el usuario DEBE estar logueado
+    throw new Error("Usuario no autenticado. Debes iniciar sesión primero.");
+};
+
+
+export const checkUserProfileComplete = async (userId) => {
+    if (!userId) {
+        const currentUser = auth.currentUser;
+        if (!currentUser) return false;
+        userId = currentUser.uid;
+    }
+
     try {
-        const userCredential = await signInAnonymously(auth);
-        console.log("✅ Autenticación anónima exitosa. UID generado.");
-        return userCredential.user.uid;
+        const profileRef = collection(db, 'Usuarios', userId, 'InformacionPerfil');
+        const querySnapshot = await getDocs(profileRef);
+        
+        // Si existe al menos un documento, el perfil está completo
+        const isComplete = !querySnapshot.empty;
+        console.log(`ℹ️ Perfil completo para ${userId}:`, isComplete);
+        return isComplete;
     } catch (error) {
-        console.error("❌ Error en autenticación:", error);
-        throw new Error("No se pudo autenticar al usuario para acceder al servidor.");
+        console.error("❌ Error al verificar perfil:", error);
+        return false;
     }
 };
 
-// ============================================
-// FUNCIONES DE NOTAS (RegistrosDiarios)
-// ============================================
+// EN TU ARCHIVO: services/firebaseService.js
 
-/**
- * Guarda una nota sincronizada en Firestore.
- */
-export const syncNoteToFirestore = async (userId, texto, fechaLocal) => {
+export const saveUserProfile = async (userId, profileData) => {
     if (!userId) {
-        throw new Error("El ID de usuario es requerido para guardar en Firestore.");
+        throw new Error("El ID de usuario es requerido.");
+    }
+    
+    // profileData ahora contendrá tanto los datos demográficos como el objeto 'condiciones'.
+    try {
+        const docRef = await addDoc(
+            collection(db, 'Usuarios', userId, 'InformacionPerfil'),
+            {
+                ...profileData, // Esto propaga todos los campos (nombre, genero, condiciones: { ... }, etc.)
+                fechaCreacion: serverTimestamp(),
+                createdAt: new Date().toISOString()
+            }
+        );
+        console.log("✅ Perfil guardado en Firebase, ID:", docRef.id);
+        return docRef.id;
+    } catch (error) {
+        console.error("❌ Error al guardar perfil:", error);
+        throw error;
+    }
+};
+export const getUserProfile = async (userId) => {
+    if (!userId) {
+        const currentUser = auth.currentUser;
+        if (!currentUser) throw new Error("Usuario no autenticado.");
+        userId = currentUser.uid;
     }
 
     try {
-        const docRef = await addDoc(
-            collection(db, 'Usuarios', userId, 'RegistrosDiarios'),
-            {
-                texto: texto,
-                fechaLocal: fechaLocal,
-                fechaServidor: serverTimestamp(),
-                fuente: 'SQLite-Sync',
-            }
-        );
-        console.log("✅ Nota sincronizada con Firebase, ID:", docRef.id);
-        return docRef.id;
+        const profileRef = collection(db, 'Usuarios', userId, 'InformacionPerfil');
+        const querySnapshot = await getDocs(profileRef);
+        
+        if (!querySnapshot.empty) {
+            const docSnap = querySnapshot.docs[0];
+            const data = docSnap.data();
+
+            // 🔒 Conversión segura de tipos
+            return {
+                id: docSnap.id,
+                nombre: data.nombre ? String(data.nombre) : '',
+                genero: data.genero ? String(data.genero) : '',
+                anoNacimiento: data.anoNacimiento != null ? String(data.anoNacimiento) : '',
+                escolaridad: data.escolaridad ? String(data.escolaridad) : '',
+                paisOrigen: data.paisOrigen ? String(data.paisOrigen) : '',
+                anosRadicandoBC: data.anosRadicandoBC != null ? String(data.anosRadicandoBC) : '',
+                condiciones: {
+                    pruebaVIH: data.condiciones?.pruebaVIH ?? null,
+                    hipercolesterolemia: data.condiciones?.hipercolesterolemia ?? null,
+                    hipertrigliceridemia: data.condiciones?.hipertrigliceridemia ?? null,
+                    diabetes: data.condiciones?.diabetes ?? null,
+                    hipertension: data.condiciones?.hipertension ?? null,
+                    otraCondicionSalud: data.condiciones?.otraCondicionSalud ?? null,
+                },
+                medicacionVIH: {
+                    efavirenz: data.medicacionVIH?.efavirenz ?? false,
+                    doravirina: data.medicacionVIH?.doravirina ?? false,
+                    bictegravir: data.medicacionVIH?.bictegravir ?? false,
+                    dolutegravir: data.medicacionVIH?.dolutegravir ?? false,
+                    raltegravir: data.medicacionVIH?.raltegravir ?? false,
+                    darunavir: data.medicacionVIH?.darunavir ?? false,
+                }
+            };
+        } else {
+            console.log("ℹ️ No se encontró perfil para:", userId);
+            return null;
+        }
     } catch (error) {
-        console.error("❌ Error al sincronizar nota:", error);
+        console.error("❌ Error al obtener perfil:", error);
         throw error;
     }
 };
 
-/**
- * Elimina una nota de Firestore.
- */
+
+
 export const deleteNoteFromFirestore = async (userId, firebaseId) => {
     if (!userId || !firebaseId) {
         throw new Error("Se requiere userId y firebaseId para eliminar.");
@@ -97,16 +158,7 @@ export const deleteNoteFromFirestore = async (userId, firebaseId) => {
     }
 };
 
-// ============================================
-// FUNCIONES DE MEDICAMENTOS
-// ============================================
 
-/**
- * Guarda un medicamento en Firestore
- * @param {string} userId - UID del usuario
- * @param {object} medicationData - Datos del medicamento
- * @returns {Promise<string>} ID del documento creado
- */
 export const saveMedicationToFirestore = async (userId, medicationData) => {
     if (!userId) {
         throw new Error("El ID de usuario es requerido.");
@@ -136,9 +188,6 @@ export const saveMedicationToFirestore = async (userId, medicationData) => {
     }
 };
 
-/**
- * Actualiza el estado de un medicamento (activo/inactivo)
- */
 export const updateMedicationStatusInFirestore = async (userId, firebaseId, isActive) => {
     if (!userId || !firebaseId) {
         throw new Error("Se requiere userId y firebaseId.");
@@ -157,9 +206,6 @@ export const updateMedicationStatusInFirestore = async (userId, firebaseId, isAc
     }
 };
 
-/**
- * Elimina un medicamento de Firestore
- */
 export const deleteMedicationFromFirestore = async (userId, firebaseId) => {
     if (!userId || !firebaseId) {
         throw new Error("Se requiere userId y firebaseId para eliminar.");
@@ -174,10 +220,87 @@ export const deleteMedicationFromFirestore = async (userId, firebaseId) => {
         throw error;
     }
 };
+export const toggleMedicationIntake = async (userId, formattedDate, horaProgramada, medicamentoNombre, newStatus) => {
+    if (!userId || !formattedDate) {
+        throw new Error("Datos de toma incompletos.");
+    }
+    const dailyIntakeRef = doc(db, 'Usuarios', userId, 'TomasDiarias', formattedDate);
+    const dailyIntakeDoc = await getDoc(dailyIntakeRef);
 
-/**
- * Obtiene todos los medicamentos de un usuario
- */
+    const horaTomada = newStatus ? new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : null;
+
+    const updatePath = `tomas.${horaProgramada}.${medicamentoNombre}`;
+    
+    const intakeRecord = {
+        tomado: newStatus,
+        horaReal: horaTomada,
+        medicamentoNombre: medicamentoNombre
+    };
+
+    if (dailyIntakeDoc.exists()) {
+        await updateDoc(dailyIntakeRef, {
+            [updatePath]: intakeRecord,
+            ultimaActualizacion: serverTimestamp()
+        });
+        console.log(`✅ Toma actualizada: ${medicamentoNombre} a las ${horaProgramada} en ${formattedDate}`);
+        return formattedDate;
+    } else {
+        await setDoc(dailyIntakeRef, {
+            fecha: formattedDate,
+            userId: userId,
+            tomas: {
+                [horaProgramada]: {
+                    [medicamentoNombre]: intakeRecord
+                }
+            },
+            fechaCreacion: serverTimestamp(),
+            ultimaActualizacion: serverTimestamp()
+        });
+        console.log(`✅ Documento diario creado y toma registrada: ${formattedDate}`);
+        return formattedDate;
+    }
+};
+
+export const getMedicationIntakesForDay = async (userId, formattedDate) => {
+    if (!userId || !formattedDate) {
+        throw new Error("El ID de usuario y la fecha son requeridos.");
+    }
+    
+    try {
+        const docRef = doc(db, 'Usuarios', userId, 'TomasDiarias', formattedDate);
+        const docSnap = await getDoc(docRef);
+
+        if (docSnap.exists()) {
+            console.log(`✅ Documento diario de tomas cargado para ${formattedDate}`);
+            return docSnap.data().tomas || {}; // Retorna el mapa de tomas
+        } else {
+            console.log(`ℹ️ No hay registro de tomas para ${formattedDate}`);
+            return {};
+        }
+    } catch (error) {
+        console.error("❌ Error al cargar tomas de medicamentos:", error);
+        throw error;
+    }
+};
+export const updateUserProfile = async (userId, docId, updatedData) => {
+    if (!userId || !docId) {
+        throw new Error("El ID de usuario y el ID del documento de perfil son requeridos para la actualización.");
+    }
+    
+    try {
+        // La referencia DEBE apuntar al documento específico, no a la colección
+        const profileDocRef = doc(db, 'Usuarios', userId, 'InformacionPerfil', docId);
+        
+        // Usar setDoc para reemplazar completamente o updateDoc para solo cambiar campos
+        await setDoc(profileDocRef, updatedData, { merge: true }); // Usamos merge para no borrar campos existentes
+        
+        console.log("✅ Perfil actualizado en Firebase, ID:", docId);
+        
+    } catch (error) {
+        console.error("❌ Error al actualizar perfil:", error);
+        throw error;
+    }
+};
 export const getMedicationsFromFirestore = async (userId) => {
     if (!userId) {
         throw new Error("El ID de usuario es requerido.");
@@ -203,13 +326,6 @@ export const getMedicationsFromFirestore = async (userId) => {
     }
 };
 
-// ============================================
-// FUNCIONES DE TOMAS DE MEDICAMENTOS
-// ============================================
-
-/**
- * Guarda el registro de una toma de medicamento
- */
 export const saveMedicationIntakeToFirestore = async (userId, intakeData) => {
     if (!userId) {
         throw new Error("El ID de usuario es requerido.");
@@ -237,9 +353,6 @@ export const saveMedicationIntakeToFirestore = async (userId, intakeData) => {
     }
 };
 
-/**
- * Actualiza el estado de una toma (tomado/no tomado)
- */
 export const updateMedicationIntakeInFirestore = async (userId, firebaseId, taken, timeTaken = null) => {
     if (!userId || !firebaseId) {
         throw new Error("Se requiere userId y firebaseId.");
@@ -258,6 +371,104 @@ export const updateMedicationIntakeInFirestore = async (userId, firebaseId, take
         throw error;
     }
 };
+
+
+export function useNotifications() {
+    const scheduleLocalNotification = async (title, body, seconds = 2, data = {}) => {
+        
+        const hasPermission = await registerForPushNotificationsAsync();
+
+        if (hasPermission) {
+            await Notifications.scheduleNotificationAsync({
+                content: {
+                    title: title || "🔔 Recordatorio", 
+                    body: body || '¡Notificación local disparada!',
+                    data: { timestamp: new Date().toISOString(), ...data }, 
+                },
+                trigger: { seconds: seconds },
+            });
+            console.log('Notificación programada con éxito.');
+        } else {
+            console.log('No se puede programar la notificación: permiso denegado.');
+        }
+    };
+
+    const getRandomDocument = async (db, dimension) => {
+        const subCollectionPath = `Recursos/${dimension}/mensajes`;
+        const randomStart = Math.random();
+
+        // Consulta 1: Intentar encontrar un documento a partir de randomStart
+        let q = query(
+            collection(db, subCollectionPath),
+            orderBy("randomSort"),
+            startAt(randomStart),
+            limit(1)
+        );
+
+        let snapshot = await getDocs(q);
+
+        if (snapshot.empty) {
+            // Consulta 2 (Fallback): Si no se encuentra uno al final de la lista, volver al inicio.
+            q = query(
+                collection(db, subCollectionPath),
+                orderBy("randomSort"),
+                limit(1)
+            );
+            snapshot = await getDocs(q);
+        }
+
+        return snapshot.empty ? null : snapshot.docs[0];
+    };
+
+
+    const scheduleDailyMotivationalMessages = async (delaySeconds = 1) => {
+        const db = getFirestore(); 
+        const dimensions = [
+            'Alimentacion',
+            'ActividadFisica',
+            'Estigma',
+            'Farmaco',
+        ];
+        
+        console.log('Iniciando programación de mensajes motivacionales diarios...');
+
+        for (let i = 0; i < dimensions.length; i++) {
+            const dimension = dimensions[i];
+            
+            try {
+                const randomDoc = await getRandomDocument(db, dimension);
+
+                if (randomDoc) {
+                    const message = randomDoc.data().mensaje;
+                    const messageId = randomDoc.id;
+                    await scheduleLocalNotification(
+                        `🌟 ${dimension.toUpperCase()}`,
+                        message,
+                        delaySeconds + i * 5, 
+                        { 
+                            type: 'MOTIVATION', 
+                            dimension: dimension, 
+                            resourceId: messageId 
+                        } // Datos útiles para el manejo de notificaciones
+                    );
+                } else {
+                    console.warn(`No se encontró contenido en la dimensión: ${dimension}`);
+                }
+            } catch (error) {
+                console.error(`Error al procesar la dimensión ${dimension}:`, error);
+            }
+        }
+    
+        scheduleLocalNotification(
+            "📝 Tarea del día", 
+            "No olvides completar tu seguimiento diario de bienestar.", 
+            60 * 60 * 8, // Programar para 8 horas después, por ejemplo.
+            { type: 'DAILY_CHECKUP' }
+        );
+    };
+    return { scheduleLocalNotification, scheduleDailyMotivationalMessages };
+}
+
 
 // Exportar auth y db
 export { auth, db };
