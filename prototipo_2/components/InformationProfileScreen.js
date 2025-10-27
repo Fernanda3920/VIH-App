@@ -35,7 +35,6 @@ const YesNoSelector = ({ label, value, onSelect }) => (
     </View>
 );
 
-// 🚀 NUEVO COMPONENTE: CustomDropdown sin dependencias externas
 const CustomDropdown = ({ label, value, options, onSelect }) => {
     const [modalVisible, setModalVisible] = useState(false);
 
@@ -103,6 +102,7 @@ export default function InformationProfileScreen() {
     // 💡 Listas de opciones
     const generos = ['Masculino', 'Femenino', 'No Binario', 'Prefiero no decir'];
     const escolaridades = ['Primaria', 'Secundaria', 'Preparatoria', 'Carrera Técnica', 'Licenciatura', 'Posgrado'];
+    const tiposUsuario = ['Usuario A', 'Usuario B'];
 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -114,6 +114,8 @@ export default function InformationProfileScreen() {
     const [escolaridad, setEscolaridad] = useState('');
     const [paisOrigen, setPaisOrigen] = useState('');
     const [anosRadicandoBC, setAnosRadicandoBC] = useState('');
+    const [tipoUsuario, setTipoUsuario] = useState('');
+    
 // ... (resto del estado y lógica sin cambios)
 
     // --- Condiciones médicas ---
@@ -233,7 +235,13 @@ export default function InformationProfileScreen() {
             <Text style={styles.label}>Nombre</Text>
             <TextInput style={styles.input} value={nombre} onChangeText={setNombre} />
 
-            {/* 🔽 USANDO CUSTOMDROPDOWN para Género */}
+            <CustomDropdown
+    label="Tipo de Usuario"
+    value={tipoUsuario}
+    options={tiposUsuario}
+    onSelect={setTipoUsuario}
+/>
+
             <CustomDropdown
                 label="Género"
                 value={genero}

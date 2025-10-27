@@ -8,8 +8,9 @@ import {
     Alert,
     ActivityIndicator,
     ScrollView,
+    Platform,
 } from 'react-native';
-// El componente DateSelectorCalendar ahora se llamará CalendarView para que no confunda con la librería
+import * as Notifications from 'expo-notifications';
 import CalendarView from '../components/DateSelectorCalendar'; 
 import { 
     auth, 
@@ -18,14 +19,22 @@ import {
     getMedicationIntakesForDay
 } from '../services/firebaseService';
 
-// Función para obtener la fecha de hoy, reseteada a medianoche local.
+// ===== CONFIGURACIÓN DE NOTIFICACIONES =====
+Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+        shouldShowBanner: true,  // ✅ Reemplaza shouldShowAlert
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+    }),
+});
+
+// ===== FUNCIONES DE UTILIDAD =====
 const getTodayMidnight = () => {
     const today = new Date();
     today.setHours(0, 0, 0, 0); 
     return today;
 };
 
-// Función para formatear YYYY-MM-DD (usando la hora local)
 const getFormattedDate = (date) => {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -33,14 +42,119 @@ const getFormattedDate = (date) => {
     return `${year}-${month}-${day}`;
 };
 
-const FIXED_INTAKE_TIMES = ['06:00', '14:00', '22:00']; 
+// 🧪 PARA PRUEBAS: Cambia estos horarios a minutos adelante de la hora actual
+// Ejemplo: Si son las 23:15, pon ['23:16', '23:17', '23:18']
+const FIXED_INTAKE_TIMES = ['23:16', '23:17', '23:18']; // ← CAMBIA AQUÍ PARA PROBAR
 
+// Horarios normales (descomenta cuando termines de probar):
+// const FIXED_INTAKE_TIMES = ['06:00', '14:00', '22:00']; 
+
+// ===== FUNCIÓN PARA SOLICITAR PERMISOS =====
+const requestNotificationPermissions = async () => {
+    if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', {
+            name: 'default',
+            importance: Notifications.AndroidImportance.MAX,
+            vibrationPattern: [0, 250, 250, 250],
+            lightColor: '#FF231F7C',
+        });
+    }
+
+    const { status: existingStatus } = await Notifications.getPermissionsAsync();
+    let finalStatus = existingStatus;
+
+    if (existingStatus !== 'granted') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+    }
+
+    if (finalStatus !== 'granted') {
+        Alert.alert('Permiso Denegado', 'Necesitas habilitar notificaciones para recibir recordatorios.');
+        return false;
+    }
+    
+    return true;
+};
+
+// ===== FUNCIÓN PARA PROGRAMAR NOTIFICACIONES (COMO EN TU CÓDIGO ORIGINAL) =====
+const scheduleMedicationNotifications = async (medications) => {
+    try {
+        const hasPermission = await requestNotificationPermissions();
+        if (!hasPermission) {
+            console.log('❌ Sin permisos de notificaciones');
+            return [];
+        }
+
+        // ✅ SOLO CANCELAR NOTIFICACIONES DE MEDICAMENTOS (no las motivacionales)
+        const allScheduled = await Notifications.getAllScheduledNotificationsAsync();
+        for (const notification of allScheduled) {
+            if (notification.content?.data?.medicationName) {
+                await Notifications.cancelScheduledNotificationAsync(notification.identifier);
+            }
+        }
+        console.log('🗑️ Notificaciones de medicamentos previas canceladas (motivacionales intactas)');
+
+        const notificationIds = [];
+        const daysToSchedule = 30; // Programar para los próximos 30 días
+
+        for (let day = 0; day < daysToSchedule; day++) {
+            for (const timeStr of FIXED_INTAKE_TIMES) {
+                const [hour, minute] = timeStr.split(':').map(Number);
+                
+                for (const medName of medications) {
+                    // Crear fecha de trigger específica
+                    const triggerDate = new Date();
+                    triggerDate.setDate(triggerDate.getDate() + day);
+                    triggerDate.setHours(hour, minute, 0, 0);
+                    
+                    // Solo programar si es en el futuro
+                    if (triggerDate > new Date()) {
+                        try {
+                            const notificationId = await Notifications.scheduleNotificationAsync({
+                                content: {
+                                    title: `💊 Recordatorio de Medicamento`,
+                                    body: `Es hora de tomar: ${medName}`,
+                                    sound: true,
+                                    priority: 'high',
+                                    data: { 
+                                        medicationName: medName,
+                                        scheduledTime: timeStr,
+                                        date: triggerDate.toISOString()
+                                    },
+                                },
+                                trigger: { type: 'date', date: triggerDate }, // ✅ Formato correcto sin warnings
+                            });
+                            
+                            notificationIds.push(notificationId);
+                        } catch (error) {
+                            console.error(`Error programando ${medName} el ${triggerDate}:`, error);
+                        }
+                    }
+                }
+            }
+        }
+
+        console.log(`✅ ${notificationIds.length} notificaciones programadas para ${medications.length} medicamentos`);
+        return notificationIds;
+        
+    } catch (error) {
+        console.error('❌ Error al programar notificaciones:', error);
+        Alert.alert('Error', 'No se pudieron programar los recordatorios');
+        return [];
+    }
+};
+
+// ===== COMPONENTE PRINCIPAL =====
 export default function MedicationTrackerScreen() {
     const [loading, setLoading] = useState(true);
     const [medications, setMedications] = useState([]); 
     const [dailyIntakes, setDailyIntakes] = useState({}); 
     const [currentDate, setCurrentDate] = useState(getTodayMidnight()); 
+    const [notificationsScheduled, setNotificationsScheduled] = useState(false);
+    
     const formattedDate = getFormattedDate(currentDate);
+
+    // ===== EFECTO: CARGAR DATOS Y PROGRAMAR NOTIFICACIONES =====
     useEffect(() => {
         const loadData = async () => {
             setLoading(true);
@@ -51,16 +165,37 @@ export default function MedicationTrackerScreen() {
             }
 
             try {
+                // Cargar medicamentos del perfil
                 if (medications.length === 0) {
                     const profile = await getUserProfile(userId);
                     if (profile && profile.medicacionVIH) {
                         const activeMeds = Object.keys(profile.medicacionVIH)
                             .filter(key => profile.medicacionVIH[key] === true);
                         setMedications(activeMeds);
+                        
+                        // ✅ PROGRAMAR NOTIFICACIONES AUTOMÁTICAMENTE
+                        if (activeMeds.length > 0 && !notificationsScheduled) {
+                            console.log('📅 Programando notificaciones para medicamentos...');
+                            const ids = await scheduleMedicationNotifications(activeMeds);
+                            if (ids.length > 0) {
+                                setNotificationsScheduled(true);
+                                // Opcional: mostrar confirmación
+                                setTimeout(() => {
+                                    Alert.alert(
+                                        '✅ Recordatorios Activados',
+                                        `Se programaron ${ids.length} recordatorios para tus medicamentos.\n\nRecibirás notificaciones a las:\n• ${FIXED_INTAKE_TIMES[0]}\n• ${FIXED_INTAKE_TIMES[1]}\n• ${FIXED_INTAKE_TIMES[2]}`,
+                                        [{ text: 'Entendido' }]
+                                    );
+                                }, 1000);
+                            }
+                        }
                     }
                 }
+                
+                // Cargar tomas del día
                 const intakes = await getMedicationIntakesForDay(userId, formattedDate);
                 setDailyIntakes(intakes);
+                
             } catch (error) {
                 console.error("Error al cargar datos de seguimiento:", error);
                 Alert.alert('Error de Carga', 'No se pudieron obtener los datos de medicación.');
@@ -72,6 +207,7 @@ export default function MedicationTrackerScreen() {
         loadData();
     }, [formattedDate, medications.length]); 
 
+    // ===== PROGRAMAR INTAKES =====
     const scheduledIntakes = useMemo(() => {
         const schedule = [];
         if (medications.length === 0) return [];
@@ -91,6 +227,8 @@ export default function MedicationTrackerScreen() {
         });
         return schedule.sort((a, b) => a.time.localeCompare(b.time));
     }, [medications, dailyIntakes]); 
+
+    // ===== TOGGLE INTAKE =====
     const handleToggleIntake = async (intake) => {
         const userId = auth.currentUser?.uid;
         if (!userId) return;
@@ -128,19 +266,49 @@ export default function MedicationTrackerScreen() {
         }
     };
     
+    // ===== CAMBIAR FECHA =====
     const changeDate = (days) => {
         const newDate = new Date(currentDate);
         newDate.setDate(newDate.getDate() + days);
         newDate.setHours(0, 0, 0, 0); 
         setCurrentDate(newDate);
     };
+
     const handleCalendarDateChange = (date) => {
         const newDate = new Date(date);
         newDate.setHours(0, 0, 0, 0); 
         setCurrentDate(newDate);
     };
 
+    // ===== REPROGRAMAR NOTIFICACIONES (BOTÓN MANUAL) =====
+    const handleReprogramNotifications = async () => {
+        if (medications.length === 0) {
+            Alert.alert('Sin Medicamentos', 'No hay medicamentos para programar recordatorios.');
+            return;
+        }
 
+        Alert.alert(
+            '🔄 Reprogramar Recordatorios',
+            '¿Deseas reprogramar todos los recordatorios de medicamentos?',
+            [
+                { text: 'Cancelar', style: 'cancel' },
+                {
+                    text: 'Reprogramar',
+                    onPress: async () => {
+                        const ids = await scheduleMedicationNotifications(medications);
+                        if (ids.length > 0) {
+                            Alert.alert(
+                                '✅ Completado',
+                                `Se reprogramaron ${ids.length} recordatorios para los próximos 30 días.`
+                            );
+                        }
+                    }
+                }
+            ]
+        );
+    };
+
+    // ===== RENDERS =====
     if (loading) {
         return (
             <View style={styles.loadingContainer}>
@@ -164,7 +332,17 @@ export default function MedicationTrackerScreen() {
 
     return (
         <View style={styles.screenContainer}>
-            <Text style={styles.mainTitle}>💊 Seguimiento Diario</Text>
+            <View style={styles.header}>
+                <Text style={styles.mainTitle}>💊 Seguimiento Diario</Text>
+                {notificationsScheduled && (
+                    <TouchableOpacity 
+                        style={styles.notificationBadge}
+                        onPress={handleReprogramNotifications}
+                    >
+                        <Text style={styles.notificationBadgeText}>🔔 Recordatorios Activos</Text>
+                    </TouchableOpacity>
+                )}
+            </View>
 
             <CalendarView
                 currentDate={currentDate}
@@ -232,6 +410,10 @@ const styles = StyleSheet.create({
         backgroundColor: '#f5f5f5',
         padding: 10, 
     },
+    header: {
+        alignItems: 'center',
+        marginBottom: 10,
+    },
     loadingContainer: {
         flex: 1,
         justifyContent: 'center',
@@ -265,8 +447,19 @@ const styles = StyleSheet.create({
         fontSize: 26,
         fontWeight: 'bold',
         color: '#2c3e50',
-        marginBottom: 15,
         textAlign: 'center',
+    },
+    notificationBadge: {
+        backgroundColor: '#27ae60',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+        marginTop: 5,
+    },
+    notificationBadgeText: {
+        color: 'white',
+        fontSize: 12,
+        fontWeight: 'bold',
     },
     listContainer: {
         flex: 1,
@@ -302,25 +495,23 @@ const styles = StyleSheet.create({
     dateButtonTextDisabled: {
         color: '#bdc3c7',
     },
-    // --- ESTILOS DE TARJETA DE MEDICAMENTO MINIMALISTA ---
     intakeCard: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#ffffff', // Fondo blanco limpio
-        borderRadius: 12, // Bordes más suaves
+        backgroundColor: '#ffffff',
+        borderRadius: 12,
         padding: 15,
         marginBottom: 10,
-        // Sombra suave para un efecto de elevación (minimalista)
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.08,
         shadowRadius: 3,
         elevation: 2,
-        borderLeftWidth: 5, // Barra de estado
-        borderLeftColor: '#f39c12', // Color Pendiente
+        borderLeftWidth: 5,
+        borderLeftColor: '#f39c12',
     },
     intakeCardTaken: {
-        borderLeftColor: '#2ecc77', // Color Tomado (Verde vibrante)
+        borderLeftColor: '#2ecc77',
     },
     intakeTimeContainer: {
         flex: 1,
@@ -328,14 +519,14 @@ const styles = StyleSheet.create({
     },
     intakeTime: {
         fontSize: 20,
-        fontWeight: '800', // Más grueso para enfatizar la hora
+        fontWeight: '800',
         color: '#2c3e50',
     },
     intakeName: {
         fontSize: 15,
         color: '#7f8c8d',
         marginTop: 2,
-        textTransform: 'capitalize', // Se ve más limpio
+        textTransform: 'capitalize',
     },
     statusBadge: {
         alignItems: 'flex-end',
@@ -345,14 +536,14 @@ const styles = StyleSheet.create({
         fontSize: 14,
     },
     statusTextTaken: {
-        color: '#2ecc77', // Verde
+        color: '#2ecc77',
     },
     statusTextPending: {
-        color: '#f39c12', // Naranja/Amarillo
+        color: '#f39c12',
     },
     realTimeText: {
         fontSize: 11,
-        color: '#95a5a6', // Gris suave
+        color: '#95a5a6',
         marginTop: 2,
     },
 });

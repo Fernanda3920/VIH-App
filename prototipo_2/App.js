@@ -1,5 +1,4 @@
 // App.js
-
 import React, { useState, useEffect } from 'react';
 import { Text, ActivityIndicator, View, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
@@ -7,28 +6,27 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-// --- Importaciones de Firebase ---
-import { auth } from './services/firebaseService';
+// --- Firebase ---
+import { auth, getUserProfile } from './services/firebaseService';
 import { onAuthStateChanged } from 'firebase/auth';
 
-// --- Importaciones de Pantallas ---
+// --- Screens ---
 import NotificationsScreen from './screens/NotificationsScreen';
 import TrackerScreen from './screens/TrackerScreen';
 import LoginScreen from './screens/LoginScreen';
 import RegisterScreen from './screens/RegisterScreen';
-import CompleteProfileScreen from './screens/ProfileScreen'; // ← NUEVO
+import CompleteProfileScreen from './screens/ProfileScreen';
 import ProfileScreenWrapper from './screens/ProfileScreenWrapper';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
-// ----------------------------------------------------------------
-// 1. TU NAVEGADOR DE TABS (AppStack)
-// ----------------------------------------------------------------
-// App.js (Reemplazar la función AppStack)
-
-function AppStack() {
+// -----------------------
+// AppStack con control de rol
+// -----------------------
+function AppStack({ user }) {
   const insets = useSafeAreaInsets();
+
   return (
     <Tab.Navigator
       screenOptions={{
@@ -42,36 +40,40 @@ function AppStack() {
           paddingBottom: insets.bottom,
           height: 60 + insets.bottom,
         },
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
-        },
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         headerStyle: { backgroundColor: '#3498db' },
         headerTintColor: '#fff',
         headerTitleStyle: { fontWeight: 'bold' },
-      }}>
-      
+      }}
+    >
+      {/* Tab de Medicamentos: siempre visible */}
       <Tab.Screen
         name="Seguimiento"
         component={TrackerScreen}
         options={{
-          tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>📊</Text>),
+          tabBarIcon: ({ size }) => <Text style={{ fontSize: size }}>📊</Text>,
           title: '📊 Medicamento',
         }}
       />
-      <Tab.Screen
-        name="Notificaciones"
-        component={NotificationsScreen}
-        options={{
-          tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>🔔</Text>),
-          title: '🔔 Diario',
-        }}
-      />
+
+      {/* Tab de Notificaciones: SOLO usuarios que NO sean tipo B */}
+      {user.tipoUsuario?.trim().toLowerCase() !== 'usuario b' && (
+        <Tab.Screen
+          name="Notificaciones"
+          component={NotificationsScreen}
+          options={{
+            tabBarIcon: ({ size }) => <Text style={{ fontSize: size }}>🔔</Text>,
+            title: '🔔 Diario',
+          }}
+        />
+      )}
+
+      {/* Tab de Perfil: siempre visible */}
       <Tab.Screen
         name="Perfil"
         component={ProfileScreenWrapper}
         options={{
-          tabBarIcon: ({ size }) => (<Text style={{ fontSize: size }}>👤</Text>),
+          tabBarIcon: ({ size }) => <Text style={{ fontSize: size }}>👤</Text>,
           title: '👤 Perfil',
         }}
       />
@@ -79,40 +81,48 @@ function AppStack() {
   );
 }
 
-// ----------------------------------------------------------------
-// 2. STACK DE AUTENTICACIÓN (AuthStack)
-// ----------------------------------------------------------------
-function AuthStack() {
+// -----------------------
+// AuthStack
+// -----------------------
+function AuthStack({ onRegisterSuccess }) {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="Register" component={RegisterScreen} />
+      <Stack.Screen name="Register">
+        {(props) => <RegisterScreen {...props} onRegisterSuccess={onRegisterSuccess} />}
+      </Stack.Screen>
     </Stack.Navigator>
   );
 }
 
-// ----------------------------------------------------------------
-// 3. COMPONENTE APP PRINCIPAL (Con verificación de perfil)
-// ----------------------------------------------------------------
+// -----------------------
+// Componente principal App
+// -----------------------
 export default function App() {
   const [user, setUser] = useState(null);
-  const [showProfileForm, setShowProfileForm] = useState(false); // ← CAMBIO: Control manual
+  const [showProfileForm, setShowProfileForm] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
+      if (currentUser) {
+        // Traer perfil completo
+        const profile = await getUserProfile(currentUser.uid);
+        const tipo = profile?.tipoUsuario?.trim().toLowerCase() || '';
+        setUser({ ...currentUser, tipoUsuario: tipo });
+      } else {
+        setUser(null);
+      }
       setLoading(false);
     });
-    
+
     return () => unsubscribe();
   }, []);
-  const handleShowProfileForm = () => {
-    setShowProfileForm(true);
-  };
+
+  const handleShowProfileForm = () => setShowProfileForm(true);
   const handleProfileComplete = () => {
     setShowProfileForm(false);
-    console.log("✅ Perfil completado, mostrando app principal");
+    console.log('✅ Perfil completado, mostrando app principal');
   };
 
   if (loading) {
@@ -128,31 +138,20 @@ export default function App() {
       <NavigationContainer>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {!user ? (
-            // Usuario NO autenticado -> Mostrar Login/Register
-            <>
-              <Stack.Screen name="Login" component={LoginScreen} />
-              <Stack.Screen name="Register">
-                {(props) => (
-                  <RegisterScreen 
-                    {...props}
-                    onRegisterSuccess={handleShowProfileForm}
-                  />
-                )}
-              </Stack.Screen>
-            </>
+            // Usuario NO autenticado
+            <Stack.Screen name="Auth">
+              {() => <AuthStack onRegisterSuccess={handleShowProfileForm} />}
+            </Stack.Screen>
           ) : showProfileForm ? (
             // Usuario recién registrado -> Completar perfil
             <Stack.Screen name="CompleteProfile">
-              {(props) => (
-                <CompleteProfileScreen 
-                  {...props}
-                  onProfileComplete={handleProfileComplete}
-                />
-              )}
+              {(props) => <CompleteProfileScreen {...props} onProfileComplete={handleProfileComplete} />}
             </Stack.Screen>
           ) : (
             // Usuario autenticado -> App principal
-            <Stack.Screen name="Main" component={AppStack} />
+            <Stack.Screen name="Main">
+              {() => <AppStack user={user} />}
+            </Stack.Screen>
           )}
         </Stack.Navigator>
       </NavigationContainer>
@@ -160,10 +159,9 @@ export default function App() {
   );
 }
 
+// -----------------------
+// Estilos
+// -----------------------
 const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center'
-  }
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 });

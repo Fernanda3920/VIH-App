@@ -75,14 +75,16 @@ export const saveUserProfile = async (userId, profileData) => {
     
     // profileData ahora contendrá tanto los datos demográficos como el objeto 'condiciones'.
     try {
-        const docRef = await addDoc(
-            collection(db, 'Usuarios', userId, 'InformacionPerfil'),
-            {
-                ...profileData, // Esto propaga todos los campos (nombre, genero, condiciones: { ... }, etc.)
-                fechaCreacion: serverTimestamp(),
-                createdAt: new Date().toISOString()
-            }
-        );
+       const docRef = await addDoc(
+    collection(db, 'Usuarios', userId, 'InformacionPerfil'),
+    {
+        ...profileData, // ya contiene nombre, genero, condiciones, etc.
+        tipoUsuario: profileData.tipoUsuario || '', // 🔹 NUEVO CAMPO
+        fechaCreacion: serverTimestamp(),
+        createdAt: new Date().toISOString()
+    }
+);
+
         console.log("✅ Perfil guardado en Firebase, ID:", docRef.id);
         return docRef.id;
     } catch (error) {
@@ -106,31 +108,33 @@ export const getUserProfile = async (userId) => {
             const data = docSnap.data();
 
             // 🔒 Conversión segura de tipos
-            return {
-                id: docSnap.id,
-                nombre: data.nombre ? String(data.nombre) : '',
-                genero: data.genero ? String(data.genero) : '',
-                anoNacimiento: data.anoNacimiento != null ? String(data.anoNacimiento) : '',
-                escolaridad: data.escolaridad ? String(data.escolaridad) : '',
-                paisOrigen: data.paisOrigen ? String(data.paisOrigen) : '',
-                anosRadicandoBC: data.anosRadicandoBC != null ? String(data.anosRadicandoBC) : '',
-                condiciones: {
-                    pruebaVIH: data.condiciones?.pruebaVIH ?? null,
-                    hipercolesterolemia: data.condiciones?.hipercolesterolemia ?? null,
-                    hipertrigliceridemia: data.condiciones?.hipertrigliceridemia ?? null,
-                    diabetes: data.condiciones?.diabetes ?? null,
-                    hipertension: data.condiciones?.hipertension ?? null,
-                    otraCondicionSalud: data.condiciones?.otraCondicionSalud ?? null,
-                },
-                medicacionVIH: {
-                    efavirenz: data.medicacionVIH?.efavirenz ?? false,
-                    doravirina: data.medicacionVIH?.doravirina ?? false,
-                    bictegravir: data.medicacionVIH?.bictegravir ?? false,
-                    dolutegravir: data.medicacionVIH?.dolutegravir ?? false,
-                    raltegravir: data.medicacionVIH?.raltegravir ?? false,
-                    darunavir: data.medicacionVIH?.darunavir ?? false,
-                }
-            };
+           return {
+    id: docSnap.id,
+    nombre: data.nombre ? String(data.nombre) : '',
+    genero: data.genero ? String(data.genero) : '',
+    anoNacimiento: data.anoNacimiento != null ? String(data.anoNacimiento) : '',
+    escolaridad: data.escolaridad ? String(data.escolaridad) : '',
+    paisOrigen: data.paisOrigen ? String(data.paisOrigen) : '',
+    anosRadicandoBC: data.anosRadicandoBC != null ? String(data.anosRadicandoBC) : '',
+    tipoUsuario: data.tipoUsuario ? String(data.tipoUsuario) : '', // 🔹 NUEVO CAMPO
+    condiciones: {
+        pruebaVIH: data.condiciones?.pruebaVIH ?? null,
+        hipercolesterolemia: data.condiciones?.hipercolesterolemia ?? null,
+        hipertrigliceridemia: data.condiciones?.hipertrigliceridemia ?? null,
+        diabetes: data.condiciones?.diabetes ?? null,
+        hipertension: data.condiciones?.hipertension ?? null,
+        otraCondicionSalud: data.condiciones?.otraCondicionSalud ?? null,
+    },
+    medicacionVIH: {
+        efavirenz: data.medicacionVIH?.efavirenz ?? false,
+        doravirina: data.medicacionVIH?.doravirina ?? false,
+        bictegravir: data.medicacionVIH?.bictegravir ?? false,
+        dolutegravir: data.medicacionVIH?.dolutegravir ?? false,
+        raltegravir: data.medicacionVIH?.raltegravir ?? false,
+        darunavir: data.medicacionVIH?.darunavir ?? false,
+    }
+};
+
         } else {
             console.log("ℹ️ No se encontró perfil para:", userId);
             return null;

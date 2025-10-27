@@ -12,6 +12,7 @@ import {
     Platform 
 } from 'react-native';
 import { saveUserProfile, auth } from '../services/firebaseService';
+
 import DateTimePicker from '@react-native-community/datetimepicker';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -86,10 +87,13 @@ export default function CompleteProfileScreen({ onProfileComplete }) {
     const [loading, setLoading] = useState(false);
     const [showGenderPicker, setShowGenderPicker] = useState(false);
     const [showSchoolPicker, setShowSchoolPicker] = useState(false);
+    const [tipoUsuario, setTipoUsuario] = useState('');
+    const [showTipoUsuarioPicker, setShowTipoUsuarioPicker] = useState(false);
+
 
     const generos = ['Masculino', 'Femenino', 'No Binario', 'Prefiero no decir'];
     const escolaridades = ['Primaria', 'Secundaria', 'Preparatoria', 'Carrera Técnica', 'Licenciatura', 'Posgrado'];
-
+    const tiposUsuarios = ['Usuario A', 'Usuario B'];
     const calculateAge = (year) => {
         const y = parseInt(year);
         if (isNaN(y) || y > CURRENT_YEAR) return null;
@@ -136,6 +140,7 @@ export default function CompleteProfileScreen({ onProfileComplete }) {
                 escolaridad: escolaridad,
                 paisOrigen: paisOrigen.trim(),
                 anosRadicandoBC: parseInt(yearsInBaja.trim()),
+                 tipoUsuario: tipoUsuario, 
                 
                 // --- Condiciones Médicas ---
                 condiciones: {
@@ -242,7 +247,12 @@ export default function CompleteProfileScreen({ onProfileComplete }) {
                         options={generos}
                         onSelect={setShowGenderPicker}
                     />
-
+                    <CustomPicker
+                        label="Tipo de Usuario"
+                        value={tipoUsuario}
+                        options={tiposUsuarios}
+                        onSelect={setShowTipoUsuarioPicker}
+                    />
                     <Text style={styles.label}>Año de Nacimiento * (Ej: 1985)</Text>
                     <TextInput
                         style={styles.input}
@@ -371,6 +381,17 @@ export default function CompleteProfileScreen({ onProfileComplete }) {
                     setValue={setEscolaridad}
                 />
             )}
+            {showTipoUsuarioPicker && (
+    <PickerModal
+        visible={showTipoUsuarioPicker}
+        options={tiposUsuarios}
+        onSelect={setTipoUsuario}
+        onClose={() => setShowTipoUsuarioPicker(false)}
+        title="Selecciona tu Tipo de Usuario"
+        currentValue={tipoUsuario}
+        setValue={setTipoUsuario}
+    />
+)}
         </ScrollView>
     );
 }
