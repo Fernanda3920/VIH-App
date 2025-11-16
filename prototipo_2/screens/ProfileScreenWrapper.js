@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { SafeAreaView, StyleSheet } from 'react-native';
-
+import { styles } from './styles/ProfileScreenWrapper';
 import InformationProfileScreen from '../components/InformationProfileScreen';
 export default function ProfileScreenWrapper() {
     return (
@@ -11,10 +11,3 @@ export default function ProfileScreenWrapper() {
         </SafeAreaView>
     );
 }
-
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#f5f5f5', // Debe coincidir con el fondo del InformationProfileScreen
-    },
-});

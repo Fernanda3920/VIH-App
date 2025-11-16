@@ -1,14 +1,14 @@
-// App.js
 import React, { useState, useEffect } from 'react';
-import { Text, ActivityIndicator, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, View, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-
-// --- Firebase ---
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth, getUserProfile } from './services/firebaseService';
-import { onAuthStateChanged } from 'firebase/auth';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import { LocaleConfig } from 'react-native-calendars';
 
 // --- Screens ---
 import NotificationsScreen from './screens/NotificationsScreen';
@@ -17,12 +17,25 @@ import LoginScreen from './screens/LoginScreen';
 import RegisterScreen from './screens/RegisterScreen';
 import CompleteProfileScreen from './screens/ProfileScreen';
 import ProfileScreenWrapper from './screens/ProfileScreenWrapper';
+import ForgotPasswordScreen from './screens/ForgotPasswordScreen';
+import DashboardScreen from './screens/DashboardScreen';
+import EstadoEmocionalScreen from './screens/EstadoEmocionalScreen'; 
+
+// --- Configuración calendario ---
+LocaleConfig.locales['es'] = {
+  monthNames: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'],
+  monthNamesShort: ['Ene.', 'Feb.', 'Mar.', 'Abr.', 'May.', 'Jun.', 'Jul.', 'Ago.', 'Sep.', 'Oct.', 'Nov.', 'Dic.'],
+  dayNames: ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'],
+  dayNamesShort: ['Dom.', 'Lun.', 'Mar.', 'Mié.', 'Jue.', 'Vie.', 'Sáb.'],
+  today: 'Hoy'
+};
+LocaleConfig.defaultLocale = 'es';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
 // -----------------------
-// AppStack con control de rol
+// AppStack (Barra de Pestañas Principal)
 // -----------------------
 function AppStack({ user }) {
   const insets = useSafeAreaInsets();
@@ -30,51 +43,78 @@ function AppStack({ user }) {
   return (
     <Tab.Navigator
       screenOptions={{
-        tabBarActiveTintColor: '#3498db',
-        tabBarInactiveTintColor: '#7f8c8d',
+        tabBarActiveTintColor: '#5d8d59ff', // Dorado/Naranja (Claro y Activo)
+    tabBarInactiveTintColor: '#FFFFFF', // Blanco (Contraste limpio)
         tabBarStyle: {
-          backgroundColor: '#fff',
-          borderTopWidth: 1,
-          borderTopColor: '#e0e0e0',
-          paddingTop: 5,
-          paddingBottom: insets.bottom,
-          height: 60 + insets.bottom,
+      backgroundColor: '#024731', // Verde Oscuro UABC
+      borderTopWidth: 0,
+      elevation: 0,
+      shadowOpacity: 0,
+      height: 60 + insets.bottom,
+      paddingBottom: insets.bottom,
+      paddingTop: 5,
+    },
+        headerStyle: {
+          backgroundColor: '#ffffffff',
+          borderBottomWidth: 0,
+          elevation: 0,
+          shadowOpacity: 0,
         },
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
-        headerStyle: { backgroundColor: '#3498db' },
-        headerTintColor: '#fff',
-        headerTitleStyle: { fontWeight: 'bold' },
+        headerTitleAlign: 'center',
+        headerTitleStyle: { fontWeight: '700', color: '#ffffffff', fontSize: 18 },
+        sceneContainerStyle: { backgroundColor: '#ffffff' },
       }}
     >
-      {/* Tab de Medicamentos: siempre visible */}
+      <Tab.Screen
+        name="Progreso"
+        component={DashboardScreen}
+        options={{
+          tabBarIcon: ({ color, size }) => <Ionicons name="stats-chart" color={color} size={size} />,
+          title: 'Progreso',
+        }}
+      />
+      
+      {/* TAB 2: Seguimiento/Medicamento - VISIBLE PARA TODOS */}
       <Tab.Screen
         name="Seguimiento"
         component={TrackerScreen}
         options={{
-          tabBarIcon: ({ size }) => <Text style={{ fontSize: size }}>📊</Text>,
-          title: '📊 Medicamento',
+          tabBarIcon: ({ color, size }) => <Ionicons name="bar-chart" color={color} size={size} />,
+          title: 'Medicamento',
         }}
       />
 
-      {/* Tab de Notificaciones: SOLO usuarios que NO sean tipo B */}
-      {user.tipoUsuario?.trim().toLowerCase() !== 'usuario b' && (
+      {/* TAB 3: Notificaciones/Diario - SOLO USUARIO A */}
+      {user?.tipoUsuario === 'Usuario A' && (
         <Tab.Screen
           name="Notificaciones"
           component={NotificationsScreen}
           options={{
-            tabBarIcon: ({ size }) => <Text style={{ fontSize: size }}>🔔</Text>,
-            title: '🔔 Diario',
+            tabBarIcon: ({ color, size }) => <Ionicons name="notifications" color={color} size={size} />,
+            title: 'Diario',
           }}
         />
       )}
 
-      {/* Tab de Perfil: siempre visible */}
+      {/* TAB 4: Estado Emocional - SOLO USUARIO A 🆕 NUEVO TAB */}
+      {user?.tipoUsuario === 'Usuario A' && (
+        <Tab.Screen
+          name="EstadoEmocional"
+          component={EstadoEmocionalScreen}
+          options={{
+            tabBarIcon: ({ color, size }) => <Ionicons name="heart" color={color} size={size} />,
+            title: 'Emoción',
+          }}
+        />
+      )}
+
+      {/* TAB 5: Perfil - VISIBLE PARA TODOS */}
       <Tab.Screen
         name="Perfil"
         component={ProfileScreenWrapper}
         options={{
-          tabBarIcon: ({ size }) => <Text style={{ fontSize: size }}>👤</Text>,
-          title: '👤 Perfil',
+          tabBarIcon: ({ color, size }) => <Ionicons name="person" color={color} size={size} />,
+          title: 'Perfil',
         }}
       />
     </Tab.Navigator>
@@ -91,44 +131,75 @@ function AuthStack({ onRegisterSuccess }) {
       <Stack.Screen name="Register">
         {(props) => <RegisterScreen {...props} onRegisterSuccess={onRegisterSuccess} />}
       </Stack.Screen>
+      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
     </Stack.Navigator>
   );
 }
 
 // -----------------------
-// Componente principal App
+// App principal
 // -----------------------
 export default function App() {
   const [user, setUser] = useState(null);
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  // 🔹 Restaurar sesión al iniciar la app
+  useEffect(() => {
+    const restoreUser = async () => {
+      try {
+        const storedUid = await AsyncStorage.getItem('userUid');
+        if (storedUid) {
+          const profile = await getUserProfile(storedUid);
+          if (profile) setUser({ uid: storedUid, tipoUsuario: profile.tipoUsuario });
+        }
+      } catch (e) {
+        console.log('Error restaurando sesión:', e);
+      }
+      setLoading(false);
+    };
+    restoreUser();
+  }, []);
+
+  // 🔹 Escuchar cambios de sesión
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (currentUser) {
-        // Traer perfil completo
+        await AsyncStorage.setItem('userUid', currentUser.uid);
         const profile = await getUserProfile(currentUser.uid);
-        const tipo = profile?.tipoUsuario?.trim().toLowerCase() || '';
-        setUser({ ...currentUser, tipoUsuario: tipo });
+        if (profile && profile.tipoUsuario) {
+          setUser({ ...currentUser, tipoUsuario: profile.tipoUsuario });
+          setShowProfileForm(false);
+        } else {
+          setUser(currentUser);
+          setShowProfileForm(true);
+        }
       } else {
+        await AsyncStorage.removeItem('userUid');
         setUser(null);
       }
-      setLoading(false);
     });
 
     return () => unsubscribe();
   }, []);
 
   const handleShowProfileForm = () => setShowProfileForm(true);
-  const handleProfileComplete = () => {
-    setShowProfileForm(false);
-    console.log('✅ Perfil completado, mostrando app principal');
+
+  const handleProfileComplete = async () => {
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      const profile = await getUserProfile(currentUser.uid);
+      if (profile?.tipoUsuario) {
+        setUser({ ...currentUser, tipoUsuario: profile.tipoUsuario });
+        setShowProfileForm(false);
+      }
+    }
   };
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#3498db" />
+        <ActivityIndicator size="large" color="#20419A" />
       </View>
     );
   }
@@ -138,17 +209,14 @@ export default function App() {
       <NavigationContainer>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           {!user ? (
-            // Usuario NO autenticado
             <Stack.Screen name="Auth">
               {() => <AuthStack onRegisterSuccess={handleShowProfileForm} />}
             </Stack.Screen>
           ) : showProfileForm ? (
-            // Usuario recién registrado -> Completar perfil
             <Stack.Screen name="CompleteProfile">
               {(props) => <CompleteProfileScreen {...props} onProfileComplete={handleProfileComplete} />}
             </Stack.Screen>
           ) : (
-            // Usuario autenticado -> App principal
             <Stack.Screen name="Main">
               {() => <AppStack user={user} />}
             </Stack.Screen>
@@ -159,9 +227,6 @@ export default function App() {
   );
 }
 
-// -----------------------
-// Estilos
-// -----------------------
 const styles = StyleSheet.create({
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 });

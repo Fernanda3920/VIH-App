@@ -12,6 +12,9 @@ import {
 } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import CalendarView from '../components/DateSelectorCalendar'; 
+import { styles } from './styles/MedicationTrackerScreen';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+
 import { 
     auth, 
     getUserProfile, 
@@ -19,10 +22,9 @@ import {
     getMedicationIntakesForDay
 } from '../services/firebaseService';
 
-// ===== CONFIGURACIÓN DE NOTIFICACIONES =====
 Notifications.setNotificationHandler({
     handleNotification: async () => ({
-        shouldShowBanner: true,  // ✅ Reemplaza shouldShowAlert
+        shouldShowBanner: true,  
         shouldPlaySound: true,
         shouldSetBadge: true,
     }),
@@ -42,14 +44,8 @@ const getFormattedDate = (date) => {
     return `${year}-${month}-${day}`;
 };
 
-// 🧪 PARA PRUEBAS: Cambia estos horarios a minutos adelante de la hora actual
-// Ejemplo: Si son las 23:15, pon ['23:16', '23:17', '23:18']
-const FIXED_INTAKE_TIMES = ['23:16', '23:17', '23:18']; // ← CAMBIA AQUÍ PARA PROBAR
+const FIXED_INTAKE_TIMES = ['6:00', '14:00', '22:00']; 
 
-// Horarios normales (descomenta cuando termines de probar):
-// const FIXED_INTAKE_TIMES = ['06:00', '14:00', '22:00']; 
-
-// ===== FUNCIÓN PARA SOLICITAR PERMISOS =====
 const requestNotificationPermissions = async () => {
     if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync('default', {
@@ -76,7 +72,6 @@ const requestNotificationPermissions = async () => {
     return true;
 };
 
-// ===== FUNCIÓN PARA PROGRAMAR NOTIFICACIONES (COMO EN TU CÓDIGO ORIGINAL) =====
 const scheduleMedicationNotifications = async (medications) => {
     try {
         const hasPermission = await requestNotificationPermissions();
@@ -85,29 +80,26 @@ const scheduleMedicationNotifications = async (medications) => {
             return [];
         }
 
-        // ✅ SOLO CANCELAR NOTIFICACIONES DE MEDICAMENTOS (no las motivacionales)
         const allScheduled = await Notifications.getAllScheduledNotificationsAsync();
         for (const notification of allScheduled) {
             if (notification.content?.data?.medicationName) {
                 await Notifications.cancelScheduledNotificationAsync(notification.identifier);
             }
         }
-        console.log('🗑️ Notificaciones de medicamentos previas canceladas (motivacionales intactas)');
+        console.log('🗑️ Notificaciones de medicamentos previas canceladas');
 
         const notificationIds = [];
-        const daysToSchedule = 30; // Programar para los próximos 30 días
+        const daysToSchedule = 30;
 
         for (let day = 0; day < daysToSchedule; day++) {
             for (const timeStr of FIXED_INTAKE_TIMES) {
                 const [hour, minute] = timeStr.split(':').map(Number);
                 
                 for (const medName of medications) {
-                    // Crear fecha de trigger específica
                     const triggerDate = new Date();
                     triggerDate.setDate(triggerDate.getDate() + day);
                     triggerDate.setHours(hour, minute, 0, 0);
                     
-                    // Solo programar si es en el futuro
                     if (triggerDate > new Date()) {
                         try {
                             const notificationId = await Notifications.scheduleNotificationAsync({
@@ -122,24 +114,23 @@ const scheduleMedicationNotifications = async (medications) => {
                                         date: triggerDate.toISOString()
                                     },
                                 },
-                                trigger: { type: 'date', date: triggerDate }, // ✅ Formato correcto sin warnings
+                                trigger: { type: 'date', date: triggerDate },
                             });
                             
                             notificationIds.push(notificationId);
                         } catch (error) {
-                            console.error(`Error programando ${medName} el ${triggerDate}:`, error);
+                            console.error(`Error programando ${medName}:`, error);
                         }
                     }
                 }
             }
         }
 
-        console.log(`✅ ${notificationIds.length} notificaciones programadas para ${medications.length} medicamentos`);
+        console.log(`✅ ${notificationIds.length} notificaciones programadas`);
         return notificationIds;
         
     } catch (error) {
         console.error('❌ Error al programar notificaciones:', error);
-        Alert.alert('Error', 'No se pudieron programar los recordatorios');
         return [];
     }
 };
@@ -151,10 +142,11 @@ export default function MedicationTrackerScreen() {
     const [dailyIntakes, setDailyIntakes] = useState({}); 
     const [currentDate, setCurrentDate] = useState(getTodayMidnight()); 
     const [notificationsScheduled, setNotificationsScheduled] = useState(false);
+    const [accountCreationDate, setAccountCreationDate] = useState(null);
     
     const formattedDate = getFormattedDate(currentDate);
 
-    // ===== EFECTO: CARGAR DATOS Y PROGRAMAR NOTIFICACIONES =====
+    // ===== EFECTO: CARGAR DATOS =====
     useEffect(() => {
         const loadData = async () => {
             setLoading(true);
@@ -165,40 +157,56 @@ export default function MedicationTrackerScreen() {
             }
 
             try {
-                // Cargar medicamentos del perfil
-                if (medications.length === 0) {
-                    const profile = await getUserProfile(userId);
-                    if (profile && profile.medicacionVIH) {
-                        const activeMeds = Object.keys(profile.medicacionVIH)
-                            .filter(key => profile.medicacionVIH[key] === true);
-                        setMedications(activeMeds);
-                        
-                        // ✅ PROGRAMAR NOTIFICACIONES AUTOMÁTICAMENTE
-                        if (activeMeds.length > 0 && !notificationsScheduled) {
-                            console.log('📅 Programando notificaciones para medicamentos...');
-                            const ids = await scheduleMedicationNotifications(activeMeds);
-                            if (ids.length > 0) {
-                                setNotificationsScheduled(true);
-                                // Opcional: mostrar confirmación
-                                setTimeout(() => {
-                                    Alert.alert(
-                                        '✅ Recordatorios Activados',
-                                        `Se programaron ${ids.length} recordatorios para tus medicamentos.\n\nRecibirás notificaciones a las:\n• ${FIXED_INTAKE_TIMES[0]}\n• ${FIXED_INTAKE_TIMES[1]}\n• ${FIXED_INTAKE_TIMES[2]}`,
-                                        [{ text: 'Entendido' }]
-                                    );
-                                }, 1000);
-                            }
+                const profile = await getUserProfile(userId);
+                
+                console.log('🔍 === DIAGNÓSTICO COMPLETO ===');
+                console.log('Profile recibido:', profile);
+                console.log('createdAt existe?:', profile?.createdAt);
+                console.log('createdAt valor:', profile?.createdAt);
+                console.log('createdAt tipo:', typeof profile?.createdAt);
+                
+if (profile?.createdAt) {
+    console.log('✅ createdAt encontrado, procesando...');
+    const utcDate = new Date(profile.createdAt);
+    console.log('UTC Date object:', utcDate);
+
+    if (!isNaN(utcDate.getTime())) {
+        // Ajustar a hora local restando el desfase horario
+        const localDate = new Date(utcDate.getTime() - utcDate.getTimezoneOffset() * 60000);
+
+        // Crear una fecha sin horas, solo día/mes/año locales
+        const creationDate = new Date(localDate.getFullYear(), localDate.getMonth(), localDate.getDate(), 0, 0, 0, 0);
+
+        console.log('🕐 Fecha local corregida:', creationDate);
+        console.log('📅 Legible:', creationDate.toLocaleDateString('es-MX', { dateStyle: 'full' }));
+
+        setAccountCreationDate(creationDate);
+    } else {
+        console.warn('❌ Fecha inválida en createdAt:', profile.createdAt);
+    }
+}
+
+                
+                // Cargar medicamentos
+                if (medications.length === 0 && profile?.medicacionVIH) {
+                    const activeMeds = Object.keys(profile.medicacionVIH)
+                        .filter(key => profile.medicacionVIH[key] === true);
+                    setMedications(activeMeds);
+                    
+                    if (activeMeds.length > 0 && !notificationsScheduled) {
+                        const ids = await scheduleMedicationNotifications(activeMeds);
+                        if (ids.length > 0) {
+                            setNotificationsScheduled(true);
                         }
                     }
                 }
                 
-                // Cargar tomas del día
                 const intakes = await getMedicationIntakesForDay(userId, formattedDate);
                 setDailyIntakes(intakes);
                 
             } catch (error) {
-                console.error("Error al cargar datos de seguimiento:", error);
-                Alert.alert('Error de Carga', 'No se pudieron obtener los datos de medicación.');
+                console.error("Error al cargar datos:", error);
+                Alert.alert('Error', 'No se pudieron cargar los datos.');
             } finally {
                 setLoading(false);
             }
@@ -207,7 +215,6 @@ export default function MedicationTrackerScreen() {
         loadData();
     }, [formattedDate, medications.length]); 
 
-    // ===== PROGRAMAR INTAKES =====
     const scheduledIntakes = useMemo(() => {
         const schedule = [];
         if (medications.length === 0) return [];
@@ -228,10 +235,26 @@ export default function MedicationTrackerScreen() {
         return schedule.sort((a, b) => a.time.localeCompare(b.time));
     }, [medications, dailyIntakes]); 
 
-    // ===== TOGGLE INTAKE =====
     const handleToggleIntake = async (intake) => {
         const userId = auth.currentUser?.uid;
         if (!userId) return;
+
+        if (accountCreationDate && currentDate < accountCreationDate) {
+            Alert.alert(
+                '⚠️ Fecha no válida',
+                `No puedes registrar tomas antes del ${accountCreationDate.toLocaleDateString('es-MX', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric'
+                })}`
+            );
+            return;
+        }
+
+        if (currentDate > getTodayMidnight()) {
+            Alert.alert('⚠️ Fecha futura', 'No puedes registrar tomas futuras.');
+            return;
+        }
 
         const newStatus = !intake.isTaken;
 
@@ -262,34 +285,54 @@ export default function MedicationTrackerScreen() {
 
         } catch (error) {
             console.error("Error al guardar toma:", error);
-            Alert.alert('Error', 'No se pudo guardar el estado de la toma.');
+            Alert.alert('Error', 'No se pudo guardar el estado.');
         }
     };
     
-    // ===== CAMBIAR FECHA =====
     const changeDate = (days) => {
         const newDate = new Date(currentDate);
         newDate.setDate(newDate.getDate() + days);
-        newDate.setHours(0, 0, 0, 0); 
+        newDate.setHours(0, 0, 0, 0);
+        
+        if (accountCreationDate && newDate < accountCreationDate) {
+            Alert.alert(
+                '⚠️ Límite alcanzado',
+                'No puedes ver fechas anteriores a la creación de tu cuenta.'
+            );
+            return;
+        }
+        
         setCurrentDate(newDate);
     };
 
     const handleCalendarDateChange = (date) => {
         const newDate = new Date(date);
-        newDate.setHours(0, 0, 0, 0); 
+        newDate.setHours(0, 0, 0, 0);
+        
+        if (accountCreationDate && newDate < accountCreationDate) {
+            Alert.alert(
+                '⚠️ Fecha no válida',
+                `No puedes seleccionar fechas anteriores al ${accountCreationDate.toLocaleDateString('es-MX', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric'
+                })}.`
+            );
+            return;
+        }
+        
         setCurrentDate(newDate);
     };
 
-    // ===== REPROGRAMAR NOTIFICACIONES (BOTÓN MANUAL) =====
     const handleReprogramNotifications = async () => {
         if (medications.length === 0) {
-            Alert.alert('Sin Medicamentos', 'No hay medicamentos para programar recordatorios.');
+            Alert.alert('Sin Medicamentos', 'No hay medicamentos para programar.');
             return;
         }
 
         Alert.alert(
             '🔄 Reprogramar Recordatorios',
-            '¿Deseas reprogramar todos los recordatorios de medicamentos?',
+            '¿Deseas reprogramar todos los recordatorios?',
             [
                 { text: 'Cancelar', style: 'cancel' },
                 {
@@ -297,10 +340,7 @@ export default function MedicationTrackerScreen() {
                     onPress: async () => {
                         const ids = await scheduleMedicationNotifications(medications);
                         if (ids.length > 0) {
-                            Alert.alert(
-                                '✅ Completado',
-                                `Se reprogramaron ${ids.length} recordatorios para los próximos 30 días.`
-                            );
+                            Alert.alert('✅ Completado', `${ids.length} recordatorios reprogramados.`);
                         }
                     }
                 }
@@ -308,11 +348,10 @@ export default function MedicationTrackerScreen() {
         );
     };
 
-    // ===== RENDERS =====
     if (loading) {
         return (
             <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color="#3498db" />
+                <ActivityIndicator size="large" color="#00723f" />
                 <Text style={styles.loadingText}>Cargando seguimiento...</Text>
             </View>
         );
@@ -323,227 +362,182 @@ export default function MedicationTrackerScreen() {
             <View style={styles.emptyContainer}>
                 <Text style={styles.emptyTitle}>¡Atención!</Text>
                 <Text style={styles.emptyText}>
-                    No tienes medicamentos ARV seleccionados en tu perfil. 
-                    Por favor, ve a la sección de perfil y marca las pastillas que tomas.
+                    No tienes medicamentos ARV seleccionados. 
+                    Ve a tu perfil y selecciona tus medicamentos.
                 </Text>
             </View>
         );
     }
 
-    return (
-        <View style={styles.screenContainer}>
+    const isFutureDate = currentDate > getTodayMidnight();
+    const isBeforeAccountCreation = accountCreationDate && currentDate < accountCreationDate;
+    const isDateDisabled = isFutureDate || isBeforeAccountCreation;
+
+    const totalNotificationsCount = 
+        medications.length * FIXED_INTAKE_TIMES.length * 30;
+    
+        return (
+        <ScrollView
+            style={styles.screenContainer}
+            contentContainerStyle={{ paddingBottom: 40 }}
+            showsVerticalScrollIndicator={false}
+        >
             <View style={styles.header}>
-                <Text style={styles.mainTitle}>💊 Seguimiento Diario</Text>
+                <View style={styles.titleContainer}>
+                    <Ionicons name="medical" size={32} color="#007AFF" />
+                    <Text style={styles.mainTitle}>Seguimiento Diario</Text>
+                </View>
                 {notificationsScheduled && (
-                    <TouchableOpacity 
-                        style={styles.notificationBadge}
+                    <TouchableOpacity
+                        style={styles.notificationButton}
                         onPress={handleReprogramNotifications}
                     >
-                        <Text style={styles.notificationBadgeText}>🔔 Recordatorios Activos</Text>
-                    </TouchableOpacity>
-                )}
-            </View>
+                        
+<MaterialCommunityIcons name="bell-ring-outline" size={30} color="#007AFF" />
 
+{/* APLICACIÓN DEL BADGE: Envolver el texto en un View con el estilo de fondo */}
+{notificationsScheduled && (
+    <View style={styles.notificationBadge}> 
+        <Text style={styles.notificationBadgeText}> {/* Cambiado a notificationBadgeText */}
+            {totalNotificationsCount > 99 ? '99+' : totalNotificationsCount}
+        </Text>
+    </View>
+    
+)}
+
+                    </TouchableOpacity>
+                    
+                )}
+                
+            </View>
+<Text style={styles.subtitleFixed}>
+                Esta sección te permite registrar la toma de medicamentos.
+            </Text>
             <CalendarView
                 currentDate={currentDate}
                 onDateChange={handleCalendarDateChange}
                 isVisible={true}
-                onClose={() => {}} 
+                onClose={() => {}}
             />
-            
-            <ScrollView style={styles.listContainer}>
-                <View style={styles.dateInfoContainer}>
-                     <Text style={styles.listTitle}>
-                         Tomas para el día: 
-                         <Text style={{color: '#3498db', fontWeight: 'bold'}}>
-                             {currentDate.toLocaleDateString('es-MX', { weekday: 'long', month: 'long', day: 'numeric' })}
-                         </Text>
-                     </Text>
-                    <View style={styles.horizontalNav}>
-                        <TouchableOpacity onPress={() => changeDate(-1)} style={styles.dateButton}>
-                            <Text style={styles.dateButtonText}>← Anterior</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity 
-                            onPress={() => changeDate(1)} 
-                            style={styles.dateButton}
-                            disabled={formattedDate === getFormattedDate(getTodayMidnight())}
-                        >
-                            <Text style={[
-                                styles.dateButtonText,
-                                formattedDate === getFormattedDate(getTodayMidnight()) && styles.dateButtonTextDisabled
-                            ]}>Siguiente →</Text>
-                        </TouchableOpacity>
+
+            <View style={styles.dateInfoContainer}>
+                <Text style={styles.listTitle}>
+                    Tomas para el día:{' '}
+                    <Text style={{ color: '#00723F', fontWeight: 'bold' }}>
+                        {currentDate.toLocaleDateString('es-MX', {
+                            weekday: 'long',
+                            month: 'long',
+                            day: 'numeric',
+                        })}
+                    </Text>
+                </Text>
+
+                {isBeforeAccountCreation && (
+                    <View style={styles.warningBanner}>
+                        <MaterialCommunityIcons name="alert-circle" size={20} color="#e74c3c" />
+                        <Text style={styles.warningText}>
+                            Esta fecha es anterior a la creación de tu cuenta. No puedes registrar tomas.
+                        </Text>
                     </View>
-                </View>
+                )}
 
-                {scheduledIntakes.map((intake) => (
+                {isFutureDate && !isBeforeAccountCreation && (
+                    <View style={styles.warningBanner}>
+                        <MaterialCommunityIcons name="information" size={20} color="#f39c12" />
+                        <Text style={styles.warningText}>
+                            No puedes registrar tomas en fechas futuras.
+                        </Text>
+                    </View>
+                )}
+
+                <View style={styles.horizontalNav}>
                     <TouchableOpacity 
-                        key={intake.key} 
-                        style={[styles.intakeCard, intake.isTaken && styles.intakeCardTaken]}
-                        onPress={() => handleToggleIntake(intake)}
+                        onPress={() => changeDate(-1)} 
+                        style={[
+                            styles.dateButton,
+                            accountCreationDate && currentDate <= accountCreationDate && styles.dateButtonDisabled
+                        ]}
+                        disabled={accountCreationDate && currentDate <= accountCreationDate}
                     >
-                        <View style={styles.intakeTimeContainer}>
-                            <Text style={styles.intakeTime}>
-                                {intake.time}
+                        <Text style={[
+                            styles.dateButtonText,
+                            accountCreationDate && currentDate <= accountCreationDate && styles.dateButtonTextDisabled
+                        ]}>
+                            ← Anterior
+                        </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => changeDate(1)}
+                        style={[
+                            styles.dateButton,
+                            formattedDate === getFormattedDate(getTodayMidnight()) && styles.dateButtonDisabled
+                        ]}
+                        disabled={formattedDate === getFormattedDate(getTodayMidnight())}
+                    >
+                        <Text
+                            style={[
+                                styles.dateButtonText,
+                                formattedDate === getFormattedDate(getTodayMidnight()) &&
+                                    styles.dateButtonTextDisabled,
+                            ]}
+                        >
+                            Siguiente →
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
+
+            {scheduledIntakes.map((intake) => (
+                <TouchableOpacity
+                    key={intake.key}
+                    style={[
+                        styles.intakeCard,
+                        intake.isTaken && styles.intakeCardTaken,
+                        isDateDisabled && styles.intakeCardDisabled,
+                    ]}
+                    onPress={() => handleToggleIntake(intake)}
+                    disabled={isDateDisabled}
+                >
+                    <View style={styles.intakeTimeContainer}>
+                        <Text style={styles.intakeTime}>{intake.time}</Text>
+                        <Text style={styles.intakeName}>{intake.name}</Text>
+                    </View>
+
+                    <View
+                        style={[
+                            styles.statusBadge,
+                            intake.isTaken ? styles.statusTaken : styles.statusPending,
+                        ]}
+                    >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            {intake.isTaken ? (
+                                <MaterialCommunityIcons
+                                    name="check-circle-outline"
+                                    size={18}
+                                    color="#00723f"
+                                />
+                            ) : (
+                                <MaterialCommunityIcons name="clock-outline" size={18} color="#dd971A" />
+                            )}
+                            <Text
+                                style={[
+                                    styles.statusText,
+                                    intake.isTaken ? styles.statusTextTaken : styles.statusTextPending,
+                                ]}
+                            >
+                                {intake.isTaken ? 'Tomado' : 'Pendiente'}
                             </Text>
-                            <Text style={styles.intakeName}>{intake.name}</Text>
                         </View>
 
-                        <View style={[styles.statusBadge, intake.isTaken ? styles.statusTaken : styles.statusPending]}>
-                            <Text style={[styles.statusText, intake.isTaken ? styles.statusTextTaken : styles.statusTextPending]}>
-                                {intake.isTaken ? '✅ Tomado' : '⏳ Pendiente'}
-                            </Text>
-                             <Text style={styles.realTimeText}>
-                                {intake.isTaken ? (intake.horaReal || 'Hora no registrada') : 'Toca para confirmar'}
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                ))}
-            </ScrollView>
-        </View>
+                        <Text style={styles.realTimeText}>
+                            {intake.isTaken
+                                ? intake.horaReal || 'Hora no registrada'
+                                : isDateDisabled ? 'No disponible' : 'Toca para confirmar'}
+                        </Text>
+                    </View>
+                </TouchableOpacity>
+            ))}
+        </ScrollView>
     );
 }
-
-const styles = StyleSheet.create({
-    screenContainer: {
-        flex: 1,
-        backgroundColor: '#f5f5f5',
-        padding: 10, 
-    },
-    header: {
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    loadingContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#f5f5f5',
-    },
-    loadingText: {
-        marginTop: 10,
-        fontSize: 16,
-        color: '#3498db',
-    },
-    emptyContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
-        backgroundColor: '#f5f5f5',
-    },
-    emptyTitle: {
-        fontSize: 22,
-        fontWeight: 'bold',
-        color: '#e74c3c',
-        marginBottom: 10,
-    },
-    emptyText: {
-        fontSize: 16,
-        color: '#7f8c8d',
-        textAlign: 'center',
-    },
-    mainTitle: {
-        fontSize: 26,
-        fontWeight: 'bold',
-        color: '#2c3e50',
-        textAlign: 'center',
-    },
-    notificationBadge: {
-        backgroundColor: '#27ae60',
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 20,
-        marginTop: 5,
-    },
-    notificationBadgeText: {
-        color: 'white',
-        fontSize: 12,
-        fontWeight: 'bold',
-    },
-    listContainer: {
-        flex: 1,
-        marginTop: 10, 
-        paddingHorizontal: 10, 
-    },
-    dateInfoContainer: {
-        marginBottom: 10,
-        paddingTop: 5,
-        borderTopWidth: 1,
-        borderTopColor: '#e0e0e0',
-    },
-    horizontalNav: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 10,
-    },
-    listTitle: {
-        fontSize: 18,
-        fontWeight: '600',
-        color: '#34495e',
-        marginBottom: 10,
-    },
-    dateButton: {
-        paddingVertical: 5,
-        paddingHorizontal: 10,
-    },
-    dateButtonText: {
-        fontSize: 14,
-        color: '#3498db',
-        fontWeight: 'bold',
-    },
-    dateButtonTextDisabled: {
-        color: '#bdc3c7',
-    },
-    intakeCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#ffffff',
-        borderRadius: 12,
-        padding: 15,
-        marginBottom: 10,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.08,
-        shadowRadius: 3,
-        elevation: 2,
-        borderLeftWidth: 5,
-        borderLeftColor: '#f39c12',
-    },
-    intakeCardTaken: {
-        borderLeftColor: '#2ecc77',
-    },
-    intakeTimeContainer: {
-        flex: 1,
-        marginRight: 15,
-    },
-    intakeTime: {
-        fontSize: 20,
-        fontWeight: '800',
-        color: '#2c3e50',
-    },
-    intakeName: {
-        fontSize: 15,
-        color: '#7f8c8d',
-        marginTop: 2,
-        textTransform: 'capitalize',
-    },
-    statusBadge: {
-        alignItems: 'flex-end',
-    },
-    statusText: {
-        fontWeight: 'bold',
-        fontSize: 14,
-    },
-    statusTextTaken: {
-        color: '#2ecc77',
-    },
-    statusTextPending: {
-        color: '#f39c12',
-    },
-    realTimeText: {
-        fontSize: 11,
-        color: '#95a5a6',
-        marginTop: 2,
-    },
-});

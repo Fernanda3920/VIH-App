@@ -3,9 +3,6 @@ import { View, Button, Platform, Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { collection, query, orderBy, startAt, limit, getDocs } from "firebase/firestore";
 import { getFirestore } from 'firebase/firestore'; 
-// Asume que la inicialización de Firebase ya está en tu app.
-
-// --- Configuración de Notificaciones (Fuera del componente/hook) ---
 
 Notifications.setNotificationHandler({
     handleNotification: async () => ({
@@ -14,8 +11,6 @@ Notifications.setNotificationHandler({
         shouldSetBadge: false,
     }),
 });
-
-// --- Función de Utilidad ---
 
 const shuffleArray = (array) => {
     for (let i = array.length - 1; i > 0; i--) {
@@ -248,5 +243,3 @@ export default function NotificationButton({
         </View>
     );
 }
-
-// Para usar este archivo, puedes guardarlo como 'useNotifications.js'

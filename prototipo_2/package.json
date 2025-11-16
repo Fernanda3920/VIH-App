@@ -1,5 +1,5 @@
 {
-  "name": "prototipo_2",
+  "name": "vih-app",
   "license": "0BSD",
   "version": "1.0.0",
   "main": "index.js",
@@ -10,6 +10,7 @@
     "web": "expo start --web"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.3",
     "@notifee/react-native": "^9.1.8",
     "@react-native-async-storage/async-storage": "^1.24.0",
     "@react-native-community/datetimepicker": "^8.4.5",
@@ -17,6 +18,7 @@
     "@react-navigation/native": "^7.1.18",
     "@react-navigation/native-stack": "^7.3.28",
     "expo": "~54.0.13",
+    "expo-dev-client": "~6.0.16",
     "expo-device": "~8.0.9",
     "expo-notifications": "^0.32.12",
     "expo-sqlite": "~16.0.8",
@@ -25,6 +27,7 @@
     "react": "19.1.0",
     "react-native": "0.81.4",
     "react-native-calendars": "^1.1313.0",
+    "react-native-paper": "^5.14.5",
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.16.0"
   },
